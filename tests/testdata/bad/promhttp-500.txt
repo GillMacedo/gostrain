@@ -1,0 +1,3 @@
+An error has occurred while serving metrics:
+
+error collecting metric Desc{fqName: "orders_backlog", help: "Orders waiting.", unit: "", constLabels: {}, variableLabels: {}}: database connection refused

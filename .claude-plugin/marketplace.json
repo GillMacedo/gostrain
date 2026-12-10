@@ -1,0 +1,14 @@
+{
+  "name": "gostrain-marketplace",
+  "description": "Marketplace for gostrain, which reads /metrics scrapes of a Go service and reports Go runtime strain.",
+  "owner": {
+    "name": "Giulliano Macedo"
+  },
+  "plugins": [
+    {
+      "name": "gostrain",
+      "source": "./plugin",
+      "description": "Read /metrics scrapes of a Go service and find GC thrashing, goroutine leaks, CPU at GOMAXPROCS, fd and thread buildup and memory outside the Go heap, with the profile to take next."
+    }
+  ]
+}

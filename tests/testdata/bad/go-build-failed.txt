@@ -1,0 +1,2 @@
+# bb
+./main.go:2:15: declared and not used: x

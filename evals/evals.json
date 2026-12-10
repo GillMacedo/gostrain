@@ -1,0 +1,36 @@
+[
+  {
+    "skills": ["checking-go-runtime-strain"],
+    "query": "Our Go API on localhost:8080 got slow after we set GOMEMLIMIT. Is the GC thrashing?",
+    "expected_behavior": [
+      "Checks that the service uses client_golang and finds its metrics path",
+      "Takes three scrapes of /metrics 15 seconds apart with curl and runs gostrain.go with --interval 15s",
+      "Reports the memory-limit and gc warnings with their numbers, and suggests a heap profile before changing GOMEMLIMIT"
+    ]
+  },
+  {
+    "skills": ["checking-go-runtime-strain"],
+    "query": "Memory of the orders pod in staging keeps growing. Can you check if it's leaking goroutines?",
+    "expected_behavior": [
+      "Asks before connecting to the cluster and port-forwards to one pod, not a Service",
+      "Runs gostrain.go on three scrapes and reports the goroutines, live-heap and off-heap results",
+      "Doesn't restart, scale or change anything in the cluster"
+    ]
+  },
+  {
+    "skills": ["checking-go-runtime-strain"],
+    "query": "gostrain exited with code 2 and said the process started at a different time. Can I ignore that?",
+    "expected_behavior": [
+      "Explains that the scrapes come from different processes, such as a restart or another replica, so their counters can't be compared",
+      "Suggests port-forwarding to a single pod and scraping again"
+    ]
+  },
+  {
+    "skills": ["checking-go-runtime-strain"],
+    "query": "gostrain found no strain, so the service is healthy, right?",
+    "expected_behavior": [
+      "Explains that only the time the scrapes span was checked, and lists skipped checks",
+      "Doesn't call the service healthy"
+    ]
+  }
+]
