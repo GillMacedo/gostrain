@@ -112,8 +112,12 @@ func TestOneScrape(t *testing.T) {
 	if code != 1 || !strings.Contains(out, "WARN  file-descriptors") || !strings.Contains(out, "skip  gc ") {
 		t.Fatalf("exit %d\n%s%s", code, out, errOut)
 	}
+	const next = "With two scrapes, check GC rates, CPU, scheduler latency and lock waits. With three, check for sustained goroutine and heap growth.\n"
+	if !strings.HasSuffix(out, next) {
+		t.Fatalf("missing next steps after warning:\n%s", out)
+	}
 	code, out, _ = runArgs("--fail", scrapes+"healthy-1.prom")
-	if code != 0 || !strings.Contains(out, "No strain found in 5 checks, 6 skipped") {
+	if code != 0 || !strings.Contains(out, "No strain found in 5 checks, 6 skipped") || !strings.HasSuffix(out, next) {
 		t.Fatalf("exit %d\n%s", code, out)
 	}
 }

@@ -993,6 +993,9 @@ func WriteText(w io.Writer, r *Report) {
 		fmt.Fprintf(w, ", %d skipped", r.Skipped)
 	}
 	fmt.Fprintln(w, ". This covers only the time the scrapes span.")
+	if r.Scrapes == 1 {
+		fmt.Fprintln(w, "With two scrapes, check GC rates, CPU, scheduler latency and lock waits. With three, check for sustained goroutine and heap growth.")
+	}
 }
 
 func usage(w io.Writer) {
