@@ -49,7 +49,7 @@ The `memlimit` mode keeps 56 MiB live under `GOMEMLIMIT=64MiB` and keeps allocat
                               take an allocation profile (go tool pprof -sample_index=alloc_space /debug/pprof/allocs) to find what allocates
       ok    gc-pause          GC stop-the-world pauses averaged 37.7µs
       ok    cpu               used 1.25 cores of 2 (GOMAXPROCS)
-      ok    goroutines        goroutines: 7 -> 8 -> 8
+      ok    goroutines        7 -> 8 -> 8 goroutines
       ok    threads           7 OS threads
       ok    file-descriptors  8 of 1048576 file descriptors open
       skip  live-heap         needs go_gc_heap_live_bytes, or go_gc_gogc_percent with GOGC on and the heap away from GOMEMLIMIT
@@ -79,7 +79,7 @@ The `healthy` mode handles about 200 small jobs a second with a steady 8 MiB cac
       ok    gc                GC ran 0.35 times a second
       ok    gc-pause          GC stop-the-world pauses averaged 393µs
       ok    cpu               used 0.03 cores of 4 (GOMAXPROCS)
-      ok    goroutines        goroutines: 7 -> 7 -> 7
+      ok    goroutines        7 -> 7 -> 7 goroutines
       ok    threads           8 OS threads
       ok    file-descriptors  8 of 1048576 file descriptors open
       ok    live-heap         heap goal: 16.9 MiB -> 16.9 MiB -> 16.9 MiB
