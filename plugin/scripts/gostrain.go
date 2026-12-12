@@ -733,7 +733,7 @@ func Analyze(scrapes []*Scrape, interval time.Duration, noProcess bool) *Report 
 		add(Finding{Check: "goroutines", Level: "ok", Text: fmt.Sprintf("%s goroutines; growth needs two or more scrapes", fnum(g))})
 	} else {
 		add(growthFinding("goroutines", p, "go_goroutines", func(v float64) string { return fnum(v) }, goroutineGrowth, goroutineMinGrow,
-			[]string{"take two goroutine dumps (/debug/pprof/goroutine?debug=2) a minute apart and look for the stacks whose count grows"}))
+			[]string{"take two goroutine dumps (/debug/pprof/goroutine?debug=2) a minute apart and look for the stacks whose count grows"}, true))
 	}
 
 	// threads
@@ -793,10 +793,10 @@ func Analyze(scrapes []*Scrape, interval time.Duration, noProcess bool) *Report 
 			// set at the end of each GC from the live heap and GOGC.
 			add(growthFinding("live-heap", p, "go_memstats_next_gc_bytes", mib, heapGrowth, heapMinGrow,
 				[]string{"the heap goal is set from the live heap after each GC, so the live heap grows with it",
-					"take two heap profiles (/debug/pprof/heap) and compare them with go tool pprof -base"}, label))
+					"take two heap profiles (/debug/pprof/heap) and compare them with go tool pprof -base"}, false, label))
 		} else {
 			add(growthFinding("live-heap", p, name, mib, heapGrowth, heapMinGrow,
-				[]string{"take two heap profiles (/debug/pprof/heap) and compare them with go tool pprof -base"}, label))
+				[]string{"take two heap profiles (/debug/pprof/heap) and compare them with go tool pprof -base"}, false, label))
 		}
 	}
 
@@ -853,8 +853,10 @@ func Analyze(scrapes []*Scrape, interval time.Duration, noProcess bool) *Report 
 
 // growthFinding warns when a gauge rose at every scrape, by at least share
 // of its first value and at least min. With two scrapes a rise is a note,
-// because one step can't tell growth from a burst.
-func growthFinding(check string, p *span, name string, show func(float64) string, share, min float64, hints []string, label ...string) Finding {
+// because one step can't tell growth from a burst. When seriesFirst is set
+// the ok line puts the values first, so count checks read "7 -> 7 -> 7
+// goroutines".
+func growthFinding(check string, p *span, name string, show func(float64) string, share, min float64, hints []string, seriesFirst bool, label ...string) Finding {
 	what := check
 	if len(label) > 0 {
 		what = label[0]
@@ -879,6 +881,9 @@ func growthFinding(check string, p *span, name string, show func(float64) string
 	}
 	if grew && rising {
 		return Finding{Check: check, Level: "note", Text: fmt.Sprintf("%s rose: %s. Take a third scrape to tell steady growth from a burst", what, series)}
+	}
+	if seriesFirst {
+		return Finding{Check: check, Level: "ok", Text: fmt.Sprintf("%s %s", series, what)}
 	}
 	return Finding{Check: check, Level: "ok", Text: fmt.Sprintf("%s: %s", what, series)}
 }
