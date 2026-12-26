@@ -26,12 +26,12 @@ Or as a CLI with Go 1.22 or newer. It has no dependencies:
 
 ## Getting scrapes
 
-Save three scrapes of the same process 15 seconds apart. For a pod, run `kubectl port-forward` to one pod first, not to a Service, so every scrape reaches the same process:
+Save three scrapes of the same process 15 seconds apart. The loop writes a `# scraped_at <unix seconds>` line as the first line of each file. For a pod, run `kubectl port-forward` to one pod first, not to a Service, so every scrape reaches the same process:
 
-    for n in 1 2 3; do curl -sf http://localhost:8080/metrics -o $n.prom || break; [ $n -lt 3 ] && sleep 15; done
-    gostrain --interval 15s 1.prom 2.prom 3.prom
+    for n in 1 2 3; do ts=$(date +%s); tmp=$(mktemp) || break; if ! curl -sf http://localhost:8080/metrics -o "$tmp"; then rm -f "$tmp"; break; fi; { printf '# scraped_at %s\n' "$ts"; cat "$tmp"; } > "$n.prom"; rm -f "$tmp"; [ "$n" -lt 3 ] && sleep 15; done
+    gostrain 1.prom 2.prom 3.prom
 
-`--interval` must be the time between two scrapes. One scrape is enough for the memory limit, threads, file descriptor and off-heap checks. GC rates, CPU, growth, scheduler latency and lock waits need two or more, and growth warnings need three, because one step can't tell steady growth from a burst.
+With a `# scraped_at` line on every file, `--interval` is optional and the tool uses the real times. Without those lines, pass `--interval` with the real time between two scrapes. One scrape is enough for the memory limit, threads, file descriptor and off-heap checks. GC rates, CPU, growth, scheduler latency and lock waits need two or more, and growth warnings need three, because one step can't tell steady growth from a burst.
 
 ## Examples
 

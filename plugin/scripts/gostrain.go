@@ -74,9 +74,11 @@ type Sample struct {
 
 // Scrape is one parsed /metrics file.
 type Scrape struct {
-	Name    string
-	Samples map[string][]Sample // by sample name
-	Types   map[string]string   // family name -> type
+	Name         string
+	Samples      map[string][]Sample // by sample name
+	Types        map[string]string   // family name -> type
+	ScrapedAt    float64             // optional "# scraped_at" line, Unix seconds
+	HasScrapedAt bool
 }
 
 // one returns the value of a metric that must have exactly one series.
@@ -89,6 +91,32 @@ func (s *Scrape) one(name string) (float64, bool) {
 }
 
 func (s *Scrape) has(name string) bool { return len(s.Samples[name]) > 0 }
+
+// scrapedAt reads the optional first line "# scraped_at <unix seconds>". It
+// returns the time and whether the line was present. A line that starts the
+// file but is not a valid timestamp is an error, because the user meant to
+// provide one.
+func scrapedAt(name string, lines []string) (float64, bool, error) {
+	for i, raw := range lines {
+		line := strings.TrimRight(raw, "\r")
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		f := strings.Fields(line)
+		if len(f) == 3 && f[0] == "#" && f[1] == "scraped_at" {
+			v, err := strconv.ParseFloat(f[2], 64)
+			if err != nil {
+				return 0, false, inputErr(name, "line %d: bad # scraped_at value %q, want Unix seconds", i+1, f[2])
+			}
+			if math.IsNaN(v) || math.IsInf(v, 0) || v <= 0 {
+				return 0, false, inputErr(name, "line %d: # scraped_at must be a positive Unix time in seconds, got %q", i+1, f[2])
+			}
+			return v, true, nil
+		}
+		return 0, false, nil
+	}
+	return 0, false, nil
+}
 
 // Parse reads the Prometheus text format or OpenMetrics, and refuses input
 // that is empty, binary, garbled, cut off or otherwise not a complete scrape.
@@ -108,6 +136,12 @@ func Parse(name string, data []byte) (*Scrape, error) {
 	s := &Scrape{Name: name, Samples: map[string][]Sample{}, Types: map[string]string{}}
 	seen := map[string]bool{}
 	lines := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+	if v, ok, err := scrapedAt(name, lines); err != nil {
+		return nil, err
+	} else if ok {
+		s.ScrapedAt = v
+		s.HasScrapedAt = true
+	}
 	eof := -1
 	lastMeta := ""     // family of a trailing # TYPE or # HELP with no samples yet
 	lastFamilyNum := 0 // samples since the last # TYPE
@@ -503,10 +537,18 @@ func CheckInterval(s []*Scrape, interval time.Duration) error {
 		if !ok1 || !ok2 || a == 0 || b == 0 {
 			continue
 		}
+		gap := interval
+		if s[i-1].HasScrapedAt && s[i].HasScrapedAt {
+			gap = time.Duration((s[i].ScrapedAt - s[i-1].ScrapedAt) * float64(time.Second))
+		}
 		// Allow for the time curl takes and a slow sleep: the example
 		// scrapes, taken with sleep 10, are up to 11.6s apart.
-		if b-a > 1.5*interval.Seconds()+1 {
-			return inputErr(s[i].Name, "the last GC moved %s later than in %s, but --interval is %s. The scrapes are further apart than --interval says, so every rate would be too high. Give the real time between scrapes", dur(b-a), s[i-1].Name, interval)
+		if b-a > 1.5*gap.Seconds()+1 {
+			when := "--interval is " + dur(interval.Seconds())
+			if gap != interval {
+				when = "the scrapes are " + dur(gap.Seconds()) + " apart"
+			}
+			return inputErr(s[i].Name, "the last GC moved %s later than in %s, but %s. The scrapes are further apart than that says, so every rate would be too high. Give the real time between scrapes", dur(b-a), s[i-1].Name, when)
 		}
 	}
 	return nil
@@ -1048,10 +1090,6 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		usage(stderr)
 		return 2
 	}
-	if len(files) > 1 && *interval <= 0 {
-		fmt.Fprintln(stderr, "gostrain: with more than one scrape, --interval must give the time between them, such as --interval 15s")
-		return 2
-	}
 	if len(files) == 1 && *interval != 0 {
 		fmt.Fprintln(stderr, "gostrain: --interval needs two or more scrapes")
 		return 2
@@ -1096,10 +1134,32 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if err := CheckSeries(scrapes, *noProcess); err != nil {
 		return refuse(stderr, err)
 	}
-	if err := CheckInterval(scrapes, *interval); err != nil {
+	iv := *interval
+	timed := 0
+	for _, s := range scrapes {
+		if s.HasScrapedAt {
+			timed++
+		}
+	}
+	if timed > 0 && timed < len(scrapes) {
+		return refuse(stderr, fmt.Errorf("some scrapes have a # scraped_at line and some do not; add the line to every file or remove it from all"))
+	}
+	if timed == len(scrapes) && len(scrapes) > 1 {
+		for i := 1; i < len(scrapes); i++ {
+			if scrapes[i].ScrapedAt <= scrapes[i-1].ScrapedAt {
+				return refuse(stderr, inputErr(scrapes[i].Name, "the # scraped_at time %s is not after %s's %s, so the files are not in order or a timestamp is wrong", fnum(scrapes[i].ScrapedAt), scrapes[i-1].Name, fnum(scrapes[i-1].ScrapedAt)))
+			}
+		}
+		span := scrapes[len(scrapes)-1].ScrapedAt - scrapes[0].ScrapedAt
+		iv = time.Duration(span / float64(len(scrapes)-1) * float64(time.Second))
+	} else if len(scrapes) > 1 && iv <= 0 {
+		fmt.Fprintln(stderr, "gostrain: with more than one scrape, --interval must give the time between them, such as --interval 15s")
+		return 2
+	}
+	if err := CheckInterval(scrapes, iv); err != nil {
 		return refuse(stderr, err)
 	}
-	r := Analyze(scrapes, *interval, *noProcess)
+	r := Analyze(scrapes, iv, *noProcess)
 	if *asJSON {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")

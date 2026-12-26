@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"math/rand"
 	"os"
 	"path/filepath"
@@ -123,6 +124,55 @@ func TestOldClientGolang(t *testing.T) {
 	code, out, _ := runArgs("--interval", "10s", dir+"-1.prom", dir+"-2.prom")
 	if code != 0 || !strings.Contains(out, "skip  memory-limit") || !strings.Contains(out, "note  cpu") {
 		t.Fatalf("exit %d\n%s", code, out)
+	}
+}
+
+func writeTimedScrape(t *testing.T, path, ts, src string) {
+	t.Helper()
+	data := append([]byte("# scraped_at "+ts+"\n"), read(t, src)...)
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestScrapedAtUsesRealTimes(t *testing.T) {
+	dir := t.TempDir()
+	times := []string{"1796903512", "1796903522", "1796903542"} // 10s and 20s apart
+	files := make([]string, 3)
+	for i, f := range three("healthy") {
+		p := filepath.Join(dir, fmt.Sprintf("scrape-%d.prom", i+1))
+		writeTimedScrape(t, p, times[i], f)
+		files[i] = p
+	}
+	code, out, errOut := runArgs("--json", files[0], files[1], files[2])
+	if code != 0 {
+		t.Fatalf("exit %d\n%s", code, errOut)
+	}
+	var r Report
+	if err := json.Unmarshal([]byte(out), &r); err != nil {
+		t.Fatal(err)
+	}
+	if r.Interval != 15 {
+		t.Fatalf("interval = %v, want 15 (average of 10s and 20s gaps)", r.Interval)
+	}
+}
+
+func TestScrapedAtMixRefused(t *testing.T) {
+	dir := t.TempDir()
+	good := three("healthy")
+	paths := []string{
+		filepath.Join(dir, "a.prom"),
+		filepath.Join(dir, "b.prom"),
+		filepath.Join(dir, "c.prom"),
+	}
+	writeTimedScrape(t, paths[0], "1796903512", good[0])
+	writeTimedScrape(t, paths[1], "1796903522", good[1])
+	if err := os.WriteFile(paths[2], read(t, good[2]), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := runArgs("--json", paths[0], paths[1], paths[2])
+	if code != 2 || out != "" || !strings.Contains(errOut, "some scrapes have a # scraped_at line") {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, out, errOut)
 	}
 }
 
