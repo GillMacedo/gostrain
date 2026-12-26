@@ -13,17 +13,17 @@ The bundled tool reads saved `/metrics` scrapes of one Go process and tells whet
 2. Find a way to reach one process:
    - A local process: use its address directly.
    - A Kubernetes pod: `kubectl port-forward pod/NAME LOCALPORT:PORT`. Use a pod, not a Service or Deployment, so every scrape reaches the same process. **Ask the user before connecting to any cluster**, and say which context and namespace you will use. Only read; never restart, scale or change anything.
-3. Take three scrapes 15 seconds apart while the problem is happening:
+3. Take three scrapes 15 seconds apart while the problem is happening. The loop writes a `# scraped_at <unix seconds>` line as the first line of each file:
 
-       mkdir -p /tmp/gostrain && cd /tmp/gostrain && for n in 1 2 3; do curl -sf http://localhost:PORT/metrics -o $n.prom || break; [ $n -lt 3 ] && sleep 15; done
+      mkdir -p /tmp/gostrain && cd /tmp/gostrain && for n in 1 2 3; do ts=$(date +%s); tmp=$(mktemp) || break; if ! curl -sf http://localhost:PORT/metrics -o "$tmp"; then rm -f "$tmp"; break; fi; { printf '# scraped_at %s\n' "$ts"; cat "$tmp"; } > "$n.prom"; rm -f "$tmp"; [ "$n" -lt 3 ] && sleep 15; done
 
-   Check that all three files exist and `curl` exited 0. If the user already has scrapes, use them and ask how far apart they were taken.
+   Check that all three files exist and `curl` exited 0. If the user already has scrapes, use them and ask how far apart they were taken. A set of files with a `# scraped_at` line on every one lets the tool use the real times; a mix of files with and without the line is refused.
 
 ## Run the tool
 
-    go run "${CLAUDE_PLUGIN_ROOT}/scripts/gostrain.go" --interval 15s /tmp/gostrain/1.prom /tmp/gostrain/2.prom /tmp/gostrain/3.prom
+    go run "${CLAUDE_PLUGIN_ROOT}/scripts/gostrain.go" /tmp/gostrain/1.prom /tmp/gostrain/2.prom /tmp/gostrain/3.prom
 
-- `--interval` must be the real time between scrapes.
+- With a `# scraped_at` line on every file, `--interval` is optional and the tool uses the real times. Without those lines, pass `--interval` with the real time between scrapes.
 - Exit code 2 means an input can't be trusted: a failed scrape, a cut-off file, another process, or an interval that is too short. Report the message and take new scrapes. Never present a run that exited 2 as a result. If the message says the process ran out of file descriptors, report that as the likely problem.
 - `--no-process` only if the service really doesn't register the process collector, or runs on macOS or Windows.
 - `--json` gives the full result if you need to process it.
